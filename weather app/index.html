@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Atmosphere — Live Weather App</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body data-theme="clear-day">
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">⛅</span>
+        <div>
+          <h1>Atmosphere</h1>
+          <p class="subtitle">Powered by Open-Meteo Public API</p>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="unit-toggle" role="group" aria-label="Temperature unit">
+          <button type="button" id="unit-c" class="unit-btn active" data-unit="C" aria-pressed="true">°C</button>
+          <button type="button" id="unit-f" class="unit-btn" data-unit="F" aria-pressed="false">°F</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="search-section" aria-label="Search city weather">
+      <form id="search-form" class="search-form" novalidate>
+        <div class="input-wrapper">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input
+            type="text"
+            id="city-input"
+            name="city"
+            placeholder="Search city (e.g., Tokyo, London, New York)..."
+            autocomplete="off"
+            aria-label="City name"
+            required
+          />
+          <button type="button" id="clear-btn" class="clear-btn hidden" aria-label="Clear search">✕</button>
+        </div>
+        <button type="submit" id="search-btn" class="primary-btn">Search</button>
+        <button type="button" id="locate-btn" class="secondary-btn" title="Use my current location" aria-label="Use my current location">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+            <circle cx="12" cy="12" r="7"></circle>
+          </svg>
+          <span>Locate</span>
+        </button>
+      </form>
+
+      <div class="quick-cities" aria-label="Popular cities">
+        <span class="quick-label">Quick pick:</span>
+        <button type="button" class="chip" data-city="London">London</button>
+        <button type="button" class="chip" data-city="Tokyo">Tokyo</button>
+        <button type="button" class="chip" data-city="New York">New York</button>
+        <button type="button" class="chip" data-city="Bengaluru">Bengaluru</button>
+        <button type="button" class="chip" data-city="Sydney">Sydney</button>
+      </div>
+    </section>
+
+    <main id="weather-stage" aria-live="polite">
+      <!-- Loading State -->
+      <section id="loading-state" class="state-card loading-card hidden" aria-label="Loading weather data">
+        <div class="loader-header">
+          <div class="spinner" aria-hidden="true"></div>
+          <p id="loading-message">Fetching live weather data...</p>
+        </div>
+        <div class="skeleton-hero">
+          <div class="skeleton skeleton-title"></div>
+          <div class="skeleton skeleton-temp"></div>
+          <div class="skeleton skeleton-line"></div>
+        </div>
+        <div class="skeleton-grid">
+          <div class="skeleton skeleton-box"></div>
+          <div class="skeleton skeleton-box"></div>
+          <div class="skeleton skeleton-box"></div>
+          <div class="skeleton skeleton-box"></div>
+        </div>
+      </section>
+
+      <!-- Error State -->
+      <section id="error-state" class="state-card error-card hidden" role="alert">
+        <div class="error-icon" aria-hidden="true">⚠️</div>
+        <h2 id="error-title">Unable to load weather</h2>
+        <p id="error-message">Something went wrong while contacting the weather service.</p>
+        <div class="error-actions">
+          <button type="button" id="retry-btn" class="primary-btn">Try Again</button>
+        </div>
+      </section>
+
+      <!-- Weather Content State -->
+      <section id="weather-content" class="weather-content hidden">
+        <article class="card current-card">
+          <div class="current-main">
+            <div class="location-meta">
+              <h2 id="location-name">—</h2>
+              <p id="location-sub" class="muted">—</p>
+              <p id="observed-time" class="observed-time">Updated —</p>
+            </div>
+            <div class="current-temp-row">
+              <span id="weather-emoji" class="weather-emoji" aria-hidden="true">☀️</span>
+              <div>
+                <div id="current-temp" class="temp-display">--°</div>
+                <div id="weather-desc" class="weather-desc">—</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="metrics-grid">
+            <div class="metric-item">
+              <span class="metric-label">Feels Like</span>
+              <span id="feels-like" class="metric-value">--</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Humidity</span>
+              <span id="humidity" class="metric-value">--</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Wind</span>
+              <span id="wind" class="metric-value">--</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Precipitation</span>
+              <span id="precipitation" class="metric-value">--</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">Pressure</span>
+              <span id="pressure" class="metric-value">--</span>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label">UV Index</span>
+              <span id="uv-index" class="metric-value">--</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card forecast-card">
+          <h3>Next 12 Hours</h3>
+          <div id="hourly-list" class="hourly-list"></div>
+        </article>
+
+        <article class="card forecast-card">
+          <h3>7-Day Forecast</h3>
+          <div id="daily-list" class="daily-list"></div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
