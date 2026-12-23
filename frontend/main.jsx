@@ -245,7 +245,14 @@ function App() {
         select("lucknow");
         return;
       }
-      set(await get("weather/" + id, signal));
+      const result = await get("weather/" + id + "?direct=1", signal);
+      if (
+        !Number.isFinite(result.current?.temperature_2m) ||
+        result.daily?.time?.length !== 7 ||
+        result.hourly?.time?.length !== 168
+      )
+        throw Error("Incomplete forecast");
+      if (!signal.aborted) set({ ...result, _id: id });
     })().catch(() => {
       if (!signal.aborted) fail(true);
     });

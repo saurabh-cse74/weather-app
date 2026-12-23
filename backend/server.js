@@ -22,18 +22,9 @@ async function connect() {
     setTimeout(connect, 30000).unref();
   }
 }
-connect();
-async function forecast({ id, lat, lon }) {
-  let previous = memory.get(id);
-  if (!previous && cache) {
-    try {
-      previous = await cache.findOne({ _id: id });
-    } catch {
-      console.warn("Cache read failed");
-    }
-  }
-  if (previous && Date.now() - previous.saved < 600000)
-    return { ...previous, status: "cached" };
+if (!process.env.RENDER || process.env.MONGODB_URI) connect();
+let retryAt = 0;
+function forecastURL({ lat, lon }) {
   const params = new URLSearchParams({
     latitude: lat,
     longitude: lon,
@@ -45,11 +36,37 @@ async function forecast({ id, lat, lon }) {
     daily:
       "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,uv_index_max",
   });
+  return "https://api.open-meteo.com/v1/forecast?" + params;
+}
+async function forecast({ id, lat, lon }) {
+  let previous = memory.get(id);
+  if (!previous && cache) {
+    try {
+      previous = await cache.findOne({ _id: id });
+    } catch {
+      console.warn("Cache read failed");
+    }
+  }
+  if (previous && Date.now() - previous.saved < 600000)
+    return { ...previous, status: "cached" };
+  if (Date.now() < retryAt) {
+    if (previous && Date.now() - previous.saved < 10800000)
+      return { ...previous, status: "stale" };
+    throw Error("Provider cooldown");
+  }
   try {
-    const response = await fetch(
-      "https://api.open-meteo.com/v1/forecast?" + params,
-      { signal: AbortSignal.timeout(15000) },
-    );
+    const response = await fetch(forecastURL({ lat, lon }), {
+      signal: AbortSignal.timeout(15000),
+    });
+    if (response.status === 429) {
+      const after = response.headers.get("retry-after");
+      retryAt = Math.max(
+        Date.now() + 600000,
+        Number(after) > 0
+          ? Date.now() + Number(after) * 1000
+          : Date.parse(after) || 0,
+      );
+    }
     if (!response.ok) throw Error("Weather service " + response.status);
     const { current, hourly, daily } = await response.json();
     if (
@@ -97,6 +114,10 @@ app.get("/api/weather/:id", async (req, res) => {
   try {
     res.set("Cache-Control", "no-store").json(await pending.get(id));
   } catch {
+    if (req.query.direct === "1")
+      return res
+        .set("Cache-Control", "no-store")
+        .redirect(307, forecastURL(district));
     res
       .status(503)
       .json({ error: "Forecast unavailable. Please retry shortly." });
