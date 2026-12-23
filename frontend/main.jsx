@@ -513,7 +513,7 @@ function App() {
             </button>
             <small>
               {point ? "Location forecast" : "District forecast"} · Updates
-              every 15 min
+              every 15 min · <a href="https://open-meteo.com/">Open-Meteo</a>
             </small>
           </div>
         )}
@@ -535,12 +535,7 @@ function App() {
             Loading weather…
           </section>
         )}
-        <footer>
-          District forecasts use one town per district. “Use my location” sends
-          coordinates rounded to 0.01° to Open-Meteo for a local forecast. All
-          times in IST. Weather by{" "}
-          <a href="https://open-meteo.com/">Open-Meteo</a>.
-        </footer>
+        <footer>Developed by <strong>Saurabh Singh Patel</strong></footer>
       </main>
       <dialog ref={dialog} aria-label="Choose district">
         <div className="between">
