@@ -1,3 +1,5 @@
+import { forecastURL, nearest, istDay, period } from "../weather.js";
+import { LocateFixed, RefreshCw } from "lucide-react";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -71,20 +73,56 @@ async function get(path, signal) {
   if (!res.ok) throw Error();
   return res.json();
 }
-function Dashboard({ data, unit }) {
+const timeFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Kolkata",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: true,
+});
+function LiveClock({ offset }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const local = now + offset;
+  return (
+    <div className="date localtime">
+      <strong>
+        <Clock3 size={17} />
+        {timeFormat.format(local)} IST
+      </strong>
+      {date(istDay(local), {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })}
+    </div>
+  );
+}
+function Dashboard({ data, unit, now }) {
   const { current: c, daily: d, hourly: h } = data;
   const temp = (n) =>
     n == null ? "–" : Math.round(unit === "C" ? n : n * 1.8 + 32) + "°";
-  const start = +c.time.slice(11, 13);
+  const measurement = Date.parse(c.time + "+05:30");
+  const stale =
+    data.status === "stale" ||
+    now - measurement > 20 * 60000 ||
+    istDay(now) !== c.time.slice(0, 10);
+  const start = Math.max(0, h.time.indexOf(c.time.slice(0, 13) + ":00"));
   const [label, Symbol] = condition(c.weather_code, c.is_day);
   const strip = useRef();
   const low = Math.min(...d.temperature_2m_min),
     high = Math.max(...d.temperature_2m_max);
   return (
     <>
-      {data.status === "stale" && (
+      {stale && (
         <p role="alert">
-          Weather service unavailable. Showing the last saved forecast.
+          Showing earlier weather data from{" "}
+          {date(c.time, { day: "numeric", month: "short" })} at {clock(c.time)}{" "}
+          IST.
         </p>
       )}
       <div className="grid">
@@ -92,7 +130,7 @@ function Dashboard({ data, unit }) {
           <Sky night={!c.is_day} />
           <div className="copy">
             <div className="line">
-              <i /> {data.status === "stale" ? "Saved" : "Current"} conditions ·{" "}
+              <i /> {stale ? "Earlier weather" : "Weather as of"} ·{" "}
               {clock(c.time)} IST
             </div>
             <div className="temperature">
@@ -120,7 +158,9 @@ function Dashboard({ data, unit }) {
               max = d.temperature_2m_max[i];
             return (
               <div className="row" key={t}>
-                <strong>{i ? date(t, { weekday: "short" }) : "Today"}</strong>
+                <strong>
+                  {t !== istDay(now) ? date(t, { weekday: "short" }) : "Today"}
+                </strong>
                 <Icon code={d.weather_code[i]} />
                 <span className="rain" title="Chance of precipitation">
                   {d.precipitation_probability_max[i] ?? "–"}%
@@ -182,7 +222,7 @@ function Dashboard({ data, unit }) {
               const k = start + j;
               return (
                 <div key={t} title={t.replace("T", " ")}>
-                  {j || data.status === "stale" ? clock(t, true) : "Now"}
+                  {j || stale ? clock(t, true) : "Now"}
                   <Icon
                     code={j ? h.weather_code[k] : c.weather_code}
                     day={j ? h.is_day[k] : c.is_day}
@@ -233,11 +273,89 @@ function App() {
     [tick, retry] = useState(0);
   const district = list.find((x) => x.id === id),
     star = saved.includes(id);
-  const dialog = useRef();
+  const dialog = useRef(),
+    locationRequest = useRef(0);
+  const [offset, sync] = useState(0),
+    [point, setPoint] = useState(null),
+    [notice, message] = useState(""),
+    [finding, locating] = useState(false),
+    [loading, busy] = useState(true);
+  const key = point ? id + "-" + point.lat + "-" + point.lon : id;
+  const now = Date.now() + offset;
+  useEffect(() => {
+    const controller = new AbortController();
+    async function adjust() {
+      const start = Date.now();
+      try {
+        const sample = await get("time", controller.signal);
+        if (!controller.signal.aborted && Number.isFinite(sample.now))
+          sync(Math.round(sample.now - (start + Date.now()) / 2));
+      } catch {
+        /* The device clock is still available offline. */
+      }
+    }
+    adjust();
+    const interval = setInterval(adjust, 3600000);
+    function wake() {
+      if (!document.hidden) {
+        adjust();
+        retry((x) => x + 1);
+      }
+    }
+    document.addEventListener("visibilitychange", wake);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", wake);
+    };
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(
+      () => retry((x) => x + 1),
+      period - ((Date.now() + offset) % period) + 1000,
+    );
+    return () => clearTimeout(timer);
+  }, [tick, offset]);
+  function locate() {
+    if (!navigator.geolocation) {
+      message("Location unavailable. Search for a district instead.");
+      return;
+    }
+    const token = ++locationRequest.current;
+    locating(true);
+    message("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        if (token !== locationRequest.current) return;
+        locating(false);
+        const lat = +coords.latitude.toFixed(2),
+          lon = +coords.longitude.toFixed(2);
+        const match = nearest(list, lat, lon);
+        if (Math.hypot((lat - match.lat) * 111, (lon - match.lon) * 99) > 110) {
+          message("No nearby UP district found. Select a district manually.");
+          return;
+        }
+        select(match.id);
+        setPoint({ lat, lon });
+        message("");
+      },
+      () => {
+        if (token === locationRequest.current) {
+          locating(false);
+          message(
+            "Couldn’t access location. Allow location access or search for a district.",
+          );
+        }
+      },
+      { timeout: 12000, maximumAge: 60000 },
+    );
+  }
+
   useEffect(() => {
     const controller = new AbortController(),
       signal = controller.signal;
     fail(false);
+    busy(true);
     (async () => {
       const all = list.length ? list : await get("districts", signal);
       setList(all);
@@ -245,7 +363,9 @@ function App() {
         select("lucknow");
         return;
       }
-      let result = await get("weather/" + id + "?direct=2", signal);
+      let result = point
+        ? { providerURL: forecastURL(point) }
+        : await get("weather/" + id + "?direct=2", signal);
       if (result.providerURL) {
         const url = new URL(result.providerURL);
         if (
@@ -253,7 +373,11 @@ function App() {
           url.pathname !== "/v1/forecast"
         )
           throw Error("Unknown provider");
-        const response = await fetch(url, { signal, credentials: "omit" });
+        const response = await fetch(url, {
+          signal,
+          credentials: "omit",
+          cache: "no-store",
+        });
         if (!response.ok) throw Error("Provider unavailable");
         result = await response.json();
       }
@@ -263,22 +387,28 @@ function App() {
         result.hourly?.time?.length !== 168
       )
         throw Error("Incomplete forecast");
-      if (!signal.aborted) set({ ...result, _id: id });
-    })().catch(() => {
-      if (!signal.aborted) fail(true);
-    });
-    const timer = setInterval(() => retry((x) => x + 1), 600000);
+      if (!signal.aborted) set({ ...result, _id: key });
+    })()
+      .catch(() => {
+        if (!signal.aborted) fail(true);
+      })
+      .finally(() => {
+        if (!signal.aborted) busy(false);
+      });
     return () => {
-      clearInterval(timer);
       controller.abort();
     };
-  }, [id, tick]);
+  }, [id, tick, point]);
   function show(view) {
     open(view);
     query("");
     dialog.current.showModal();
   }
   function choose(d) {
+    locationRequest.current++;
+    locating(false);
+    message("");
+    setPoint(null);
     select(d.id);
     localStorage.district = d.id;
     dialog.current.close();
@@ -332,7 +462,10 @@ function App() {
           <div className="between heading">
             <div>
               <div className="line">
-                <h1>{district.name}</h1>
+                <h1>
+                  {point ? "Near " : ""}
+                  {district.name}
+                </h1>
                 <button
                   aria-label={star ? "Remove from saved" : "Save district"}
                   aria-pressed={star}
@@ -352,37 +485,61 @@ function App() {
               </div>
               <div className="line location">
                 <MapPin size={15} />
-                {district.town !== district.name ? district.town + ", " : ""}
-                Uttar Pradesh, India
+                {point
+                  ? "My location · nearest UP reference town is " +
+                    district.town
+                  : (district.town !== district.name
+                      ? district.town + ", "
+                      : "") + "Uttar Pradesh, India"}
               </div>
             </div>
-            {data?._id === id && (
-              <div className="date">
-                {date(data.current.time, {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </div>
-            )}
+            <LiveClock offset={offset} />
           </div>
         )}
-        {error ? (
+        {district && (
+          <div className="tools">
+            <button onClick={locate} disabled={finding}>
+              <LocateFixed size={17} />
+              {finding ? "Locating…" : "Use my location"}
+            </button>
+            {point && (
+              <button onClick={() => choose(district)}>
+                Use district forecast
+              </button>
+            )}
+            <button onClick={() => retry((t) => t + 1)} disabled={loading}>
+              <RefreshCw size={15} />
+              {loading ? "Updating…" : "Refresh"}
+            </button>
+            <small>
+              {point ? "Location forecast" : "District forecast"} · Updates
+              every 15 min
+            </small>
+          </div>
+        )}
+        {notice && <p role="status">{notice}</p>}
+        {error && data?._id === key && (
+          <p role="alert">
+            Refresh failed. Showing the last available forecast.
+          </p>
+        )}
+        {error && data?._id !== key ? (
           <section className="panel" role="alert">
             Unable to load the forecast.{" "}
             <button onClick={() => retry(tick + 1)}>Try again</button>
           </section>
-        ) : data?._id === id ? (
-          <Dashboard key={id} data={data} unit={unit} />
+        ) : data?._id === key ? (
+          <Dashboard key={key} now={now} data={data} unit={unit} />
         ) : (
           <section className="panel" role="status">
             Loading weather…
           </section>
         )}
         <footer>
-          District forecasts use one location per district. All times in IST.
-          Weather by <a href="https://open-meteo.com/">Open-Meteo</a>.
+          District forecasts use one town per district. “Use my location” sends
+          coordinates rounded to 0.01° to Open-Meteo for a local forecast. All
+          times in IST. Weather by{" "}
+          <a href="https://open-meteo.com/">Open-Meteo</a>.
         </footer>
       </main>
       <dialog ref={dialog} aria-label="Choose district">

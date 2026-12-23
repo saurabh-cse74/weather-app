@@ -461,3 +461,52 @@ input {
     flex-basis: calc((100% - 30px) / 4);
   }
 }
+.localtime strong {
+  display: flex;
+  justify-content: end;
+  align-items: center;
+  gap: 7px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--blue);
+  margin-bottom: 4px;
+}
+.tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: -5px 0 18px;
+}
+.tools button {
+  background: white;
+  border: var(--border);
+  color: var(--blue);
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.tools button:disabled {
+  opacity: 0.65;
+}
+.tools small {
+  margin-left: auto;
+  color: var(--gray);
+}
+@media (max-width: 700px) {
+  .localtime strong {
+    justify-content: start;
+    font-size: 16px;
+    margin: 6px 0 1px;
+  }
+  .tools small {
+    width: 100%;
+  }
+  .tools {
+    gap: 7px;
+    margin-bottom: 12px;
+  }
+  .tools button {
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+}

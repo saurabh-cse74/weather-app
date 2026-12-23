@@ -1,3 +1,4 @@
+import { forecastURL, sameInterval } from "../weather.js";
 import express from "express";
 import { MongoClient } from "mongodb";
 import districts from "./districts.js";
@@ -24,20 +25,6 @@ async function connect() {
 }
 if (!process.env.RENDER || process.env.MONGODB_URI) connect();
 let retryAt = 0;
-function forecastURL({ lat, lon }) {
-  const params = new URLSearchParams({
-    latitude: lat,
-    longitude: lon,
-    timezone: "Asia/Kolkata",
-    forecast_days: 7,
-    current:
-      "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m,surface_pressure,precipitation",
-    hourly: "temperature_2m,precipitation_probability,weather_code,is_day",
-    daily:
-      "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,uv_index_max",
-  });
-  return "https://api.open-meteo.com/v1/forecast?" + params;
-}
 async function forecast({ id, lat, lon }) {
   let previous = memory.get(id);
   if (!previous && cache) {
@@ -47,7 +34,11 @@ async function forecast({ id, lat, lon }) {
       console.warn("Cache read failed");
     }
   }
-  if (previous && Date.now() - previous.saved < 600000)
+  if (
+    previous &&
+    sameInterval(Date.now(), previous.saved) &&
+    sameInterval(Date.now(), Date.parse(previous.current.time + "+05:30"))
+  )
     return { ...previous, status: "cached" };
   if (Date.now() < retryAt) {
     if (previous && Date.now() - previous.saved < 10800000)
@@ -92,6 +83,9 @@ async function forecast({ id, lat, lon }) {
     throw err;
   }
 }
+app.get("/api/time", (_, res) =>
+  res.set("Cache-Control", "no-store").json({ now: Date.now() }),
+);
 app.get("/api/districts", (_, res) => res.json(districts));
 app.get("/api/health", async (_, res) => {
   let database = "memory";
