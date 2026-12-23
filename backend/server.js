@@ -114,6 +114,10 @@ app.get("/api/weather/:id", async (req, res) => {
   try {
     res.set("Cache-Control", "no-store").json(await pending.get(id));
   } catch {
+    if (req.query.direct === "2")
+      return res
+        .set("Cache-Control", "no-store")
+        .json({ providerURL: forecastURL(district) });
     if (req.query.direct === "1")
       return res
         .set("Cache-Control", "no-store")

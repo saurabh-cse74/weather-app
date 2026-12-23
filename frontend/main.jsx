@@ -245,7 +245,18 @@ function App() {
         select("lucknow");
         return;
       }
-      const result = await get("weather/" + id + "?direct=1", signal);
+      let result = await get("weather/" + id + "?direct=2", signal);
+      if (result.providerURL) {
+        const url = new URL(result.providerURL);
+        if (
+          url.origin !== "https://api.open-meteo.com" ||
+          url.pathname !== "/v1/forecast"
+        )
+          throw Error("Unknown provider");
+        const response = await fetch(url, { signal, credentials: "omit" });
+        if (!response.ok) throw Error("Provider unavailable");
+        result = await response.json();
+      }
       if (
         !Number.isFinite(result.current?.temperature_2m) ||
         result.daily?.time?.length !== 7 ||
