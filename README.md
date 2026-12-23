@@ -6,6 +6,8 @@
 
 A district forecast dashboard for Uttar Pradesh. The React frontend and Express API run on one origin. The original static project remains in the weather app directory. Run the rebuild from the repository root.
 
+**Live demo:** [https://upweather.onrender.com/?v=4](https://upweather.onrender.com/?v=4)
+
 ## Run with Docker Compose
 
 Run `docker compose up` and open http://localhost:3000 once npm finishes. MongoDB is internal to Compose and uses a named volume. Use `docker compose down` to stop.
